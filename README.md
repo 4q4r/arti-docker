@@ -1,27 +1,39 @@
+<div align="center">
+
 # 🐳 arti-docker
 
-[![Docker Image Size](https://img.shields.io/docker/image-size/whn0thacked/arti-docker?style=flat-square&logo=docker&color=blue)](https://hub.docker.com/r/whn0thacked/arti-docker)
-[![Docker Pulls](https://img.shields.io/docker/pulls/whn0thacked/arti-docker?style=flat-square&logo=docker)](https://hub.docker.com/r/whn0thacked/arti-docker)
-[![Architecture](https://img.shields.io/badge/arch-amd64%20%7C%20arm64-important?style=flat-square)](#)
-[![Security: non-root](https://img.shields.io/badge/security-non--root-success?style=flat-square)](#)
-[![Base Image](https://img.shields.io/badge/base-distroless%2Fstatic%3Anonroot-blue?style=flat-square)](https://github.com/GoogleContainerTools/distroless)
-[![Upstream](https://img.shields.io/badge/upstream-Arti%20(Tor%20Project)-7D4698?style=flat-square)](https://gitlab.torproject.org/tpo/core/arti)
+**A minimal, security-hardened Docker image for Arti — the Tor Project's Rust implementation of a Tor client.**
 
-A minimal, secure, and production-oriented Docker image for **Arti** — a complete rewrite of the Tor client in **Rust**, developed by [The Tor Project](https://www.torproject.org/).
+Fully static musl binary · distroless runtime · non-root · multi-arch (amd64 / arm64) · rebuilt from upstream `main`
 
-Built as a **fully static** binary with **all features enabled** and shipped in a **distroless** runtime image, running as **non-root** by default.
+[![Docker Image Size](https://img.shields.io/docker/image-size/whn0thacked/arti-docker?style=for-the-badge&logo=docker&logoColor=white&color=blue)](https://hub.docker.com/r/whn0thacked/arti-docker)
+[![Docker Pulls](https://img.shields.io/docker/pulls/whn0thacked/arti-docker?style=for-the-badge&logo=docker&logoColor=white)](https://hub.docker.com/r/whn0thacked/arti-docker)
+[![Architecture](https://img.shields.io/badge/arch-amd64%20%7C%20arm64-important?style=for-the-badge)](#)
+[![Security: non-root](https://img.shields.io/badge/security-non--root-success?style=for-the-badge)](#-security-hardening)
+[![Base Image](https://img.shields.io/badge/base-distroless%2Fstatic%3Anonroot-blue?style=for-the-badge)](https://github.com/GoogleContainerTools/distroless)
+[![Upstream](https://img.shields.io/badge/upstream-Arti%20(Tor%20Project)-7D4698?style=for-the-badge)](https://gitlab.torproject.org/tpo/core/arti)
+
+[Docker Hub](https://hub.docker.com/r/whn0thacked/arti-docker) · [Quick Start](#-quick-start) · [Configuration](#-configuration) · [Architecture](#-architecture) · [Security](#-security-hardening) · [Build](#-build)
+
+</div>
 
 ---
 
-## ✨ Features
+## 📑 Table of Contents
 
-- **🔐 Secure by default:** Distroless runtime + non-root user + static binary.
-- **🏗 Multi-arch:** Supports `amd64` and `arm64`.
-- **📦 Fully static binary:** Built for `gcr.io/distroless/static:nonroot` — no libc, no dynamic linker.
-- **🌐 Full-featured:** Built with `--all-features` — SOCKS proxy, DNS resolver, onion services (client & server), pluggable transports, RPC, key management.
-- **🧾 Config-driven:** Mount a TOML config or configure entirely via CLI flags.
-- **🔄 Auto-updated:** CI checks for new upstream commits every hour and rebuilds automatically.
-- **🧰 Build-time pinning:** Upstream repo/ref are configurable via build args.
+- [Important Notice](#-important-notice)
+- [Architecture](#-architecture)
+- [Project Structure](#-project-structure)
+- [Features](#-features)
+- [Quick Start](#-quick-start)
+- [Configuration](#-configuration)
+- [Usage](#-usage)
+- [Onion Services](#-onion-services)
+- [Security Hardening](#-security-hardening)
+- [Build](#-build)
+- [Testing](#-testing)
+- [License](#-license)
+- [Useful Links](#-useful-links)
 
 ---
 
@@ -32,6 +44,64 @@ Arti is a Tor client. Using Tor may be restricted, monitored, or illegal dependi
 **You are responsible for compliance with local laws** and for safe deployment (firewalling, access control, logging, monitoring).
 
 Arti is under **active development** by The Tor Project. While functional, it may not yet have full feature parity with the C Tor implementation. Check the [upstream status](https://gitlab.torproject.org/tpo/core/arti) before production use.
+
+---
+
+## 🗺️ Architecture
+
+```mermaid
+flowchart TB
+    subgraph CI["GitHub Actions — every 6 h · Dockerfile/workflow push · manual dispatch"]
+        Check["Read upstream HEAD<br/>gitlab.torproject.org/tpo/core/arti"] --> Compare{"New commit<br/>vs state.json?"}
+        Compare -- yes --> Buildx["buildx multi-arch<br/>linux/amd64 · linux/arm64"]
+        Compare -- no --> Skip["Skip build"]
+    end
+
+    subgraph Stages["Two-stage Dockerfile"]
+        Builder["build — dhi.io/alpine-base:3.23-dev<br/>rustup nightly · cargo -p arti --all-features<br/>-Z build-std · strip · readelf static assert"] --> Runtime["runtime — gcr.io/distroless/static:nonroot<br/>/usr/local/bin/arti · USER nonroot (65532)"]
+    end
+
+    Buildx --> Stages
+    Stages --> Hub[("Docker Hub<br/>latest · YYYYMMDD · sha-HASH")]
+    Buildx --> State["Commit state.json<br/>upstream commit metadata"]
+
+    Hub --> App["arti container<br/>read-only rootfs · cap_drop ALL"]
+    App --> Ports["9050/tcp — SOCKS5<br/>9053 tcp+udp — DNS over Tor<br/>9150/tcp — exposed, not configured"]
+    App --> Volume[("Named volume<br/>/tmp/arti — cache + state")]
+```
+
+The workflow polls the upstream GitLab API on a `0 */6 * * *` schedule, compares the newest `main` commit with `.github/arti-docker/state.json`, and builds only when it changed. A successful build pushes three tags (`latest`, `YYYYMMDD`, `sha-HASH`), records the upstream commit in `state.json`, and commits that state back to the repository.
+
+---
+
+## 📂 Project Structure
+
+```text
+arti-docker/
+├── Dockerfile                          # Two-stage build: Alpine/musl builder → distroless runtime
+├── README.md                           # This document
+├── LICENSE                             # GNU GPL v3.0
+└── .github/
+    ├── workflows/
+    │   └── arti-docker-build.yml       # 6-hourly upstream check, multi-arch build & push
+    └── arti-docker/
+        └── state.json                  # Last built upstream commit, author, date, build timestamp
+```
+
+There is no application source in this repository: the image compiles the upstream `tpo/core/arti` tree at build time and pins the exact upstream commit through the `ARTI_REF` build argument.
+
+---
+
+## ✨ Features
+
+- **🔐 Secure by default:** Distroless runtime + non-root user + static binary.
+- **🏗 Multi-arch:** Supports `amd64` and `arm64`.
+- **📦 Fully static binary:** Statically linked against musl — no dynamic libc, no dynamic linker, no shared-library dependencies. The build fails if `readelf` finds a program interpreter.
+- **🌐 Full-featured:** Built with `--all-features` — SOCKS proxy, DNS resolver, onion services (client & server), pluggable transports, RPC, key management.
+- **🧾 Config-driven:** Mount a TOML config or configure entirely via CLI flags.
+- **🔄 Auto-updated:** CI checks for new upstream `main` commits every 6 hours and rebuilds automatically.
+- **🧰 Build-time pinning:** Upstream repo/ref are configurable via build args; CI pins `ARTI_REF` to the exact upstream commit SHA.
+- **🧩 Auditable record:** Each build mirrors the upstream commit metadata into `.github/arti-docker/state.json`.
 
 ---
 
@@ -97,7 +167,7 @@ curl --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip
 ```bash
 docker run -d --name arti \
   -p 127.0.0.1:9050:9050 \
-  -v arti-data:/var/lib/arti \
+  -v arti-data:/tmp/arti \
   --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
   --security-opt no-new-privileges:true --cap-drop ALL \
   --memory 512m --cpus 1.0 \
@@ -105,9 +175,11 @@ docker run -d --name arti \
   whn0thacked/arti-docker:latest
 ```
 
+The named volume is mounted at `/tmp/arti` — the data root the image configures. Mounting it at `/var/lib/arti` has no effect, and running with only a `/tmp` tmpfs (no volume) makes Arti re-bootstrap from scratch on every restart.
+
 ---
 
-## ⚙️ Configuration Reference
+## ⚙️ Configuration
 
 ### Environment Variables
 
@@ -159,19 +231,19 @@ docker run -d --name arti \
 |---:|---|---|
 | `9050` | TCP | SOCKS5 proxy — main Tor entry point. |
 | `9053` | TCP/UDP | DNS resolver — anonymized DNS queries over Tor. |
-| `9150` | TCP | Alternative SOCKS5 port (Tor Browser convention). |
+| `9150` | TCP | Exposed by the image for the Tor Browser convention; **nothing listens on it** unless you add a listener (for example `-o 'proxy.socks_listen=["0.0.0.0:9150"]'`). |
 
 ### Volumes
 
 | Container Path | Purpose | Backup |
 |---|---|---|
-| `/var/lib/arti` | Persistent state: consensus cache, descriptors, guard state. Safe to delete — re-bootstraps in 30s–2min. | Optional |
-| `/var/lib/arti/keys` | Cryptographic keys: onion service identity, client auth. **Losing = losing .onion address.** | **Critical** |
+| `/tmp/arti` | Runtime data root configured by the image: `storage.cache_dir=/tmp/arti/cache`, `storage.state_dir=/tmp/arti/state`. Mount a named volume here to keep directory cache and state across restarts. | Optional |
+| `/tmp/arti/state` | State directory set by the image. Persist it together with the keystore — losing the onion-service keys means losing the `.onion` address. | **Critical** |
 | `/etc/arti.toml` | Configuration file (optional — mount from host as read-only). | Optional |
 
----
+If you relocate the keystore with the `[storage.keystore]` configuration, mount that path as a volume instead.
 
-## 🧠 Container Behavior
+### Container Behavior
 
 - **ENTRYPOINT:** `/usr/local/bin/arti`
 - **CMD (default):**
@@ -179,10 +251,12 @@ docker run -d --name arti \
 ```text
 proxy --disable-fs-permission-checks \
   -o "proxy.socks_listen=[\"0.0.0.0:9050\"]" \
-  -o "proxy.dns_listen=[\"0.0.0.0:9053\"]"
+  -o "proxy.dns_listen=[\"0.0.0.0:9053\"]" \
+  -o "storage.cache_dir=\"/tmp/arti/cache\"" \
+  -o "storage.state_dir=\"/tmp/arti/state\""
 ```
 
-The container runs a SOCKS5 proxy on `9050` and a DNS resolver on `9053`, listening on all interfaces inside the container.
+The container runs a SOCKS5 proxy on `9050` and a DNS resolver on `9053`, listening on all interfaces inside the container. Cache and state are redirected into `/tmp/arti`, which is why the root filesystem can stay read-only.
 
 Override by passing your own arguments:
 
@@ -194,7 +268,7 @@ docker run ... whn0thacked/arti-docker:latest keys list
 
 ---
 
-## 📝 Advanced Usage
+## 🧠 Usage
 
 ### Custom config file
 
@@ -202,7 +276,7 @@ docker run ... whn0thacked/arti-docker:latest keys list
 docker run -d --name arti \
   -p 127.0.0.1:9050:9050 \
   -v ./arti.toml:/etc/arti.toml:ro \
-  -v arti-data:/var/lib/arti \
+  -v arti-data:/tmp/arti \
   --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
   --security-opt no-new-privileges:true --cap-drop ALL \
   whn0thacked/arti-docker:latest \
@@ -261,8 +335,7 @@ Create `arti.toml` with onion service config (see [upstream docs](https://tpo.pa
 ```bash
 docker run -d --name arti-hs \
   -v ./arti.toml:/etc/arti.toml:ro \
-  -v arti-keys:/var/lib/arti/keys \
-  -v arti-data:/var/lib/arti \
+  -v arti-data:/tmp/arti \
   --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
   --security-opt no-new-privileges:true --cap-drop ALL \
   whn0thacked/arti-docker:latest \
@@ -276,23 +349,25 @@ docker run --rm whn0thacked/arti-docker:latest keys list
 docker run --rm whn0thacked/arti-docker:latest keys list-keystores
 docker run --rm whn0thacked/arti-docker:latest keys check-integrity
 
-# With mounted keys volume:
-docker run --rm -v arti-keys:/var/lib/arti/keys:ro \
+# With the data volume mounted:
+docker run --rm -v arti-data:/tmp/arti \
   whn0thacked/arti-docker:latest hsc key list
 ```
+
+> **Warning:** back up the volume that holds Arti's state and keystore before recreating the container. If the onion-service keys are lost, the `.onion` address cannot be recovered.
 
 ---
 
 ## 🛡️ Security Hardening
 
-This image applies the following hardening measures:
+The image and the examples in this README apply the following hardening measures:
 
 | Measure | Description |
 |---|---|
 | **Distroless base** | No shell, no package manager, no utilities — minimal attack surface |
-| **Non-root** | Runs as UID 65534 (`nonroot`) |
-| **Static binary** | No dynamic linker, no shared libraries |
-| **Read-only FS** | Root filesystem is read-only; `/tmp` via tmpfs |
+| **Non-root** | Runs as UID/GID 65532 (`nonroot`), matching the distroless `nonroot` account |
+| **Static binary** | No dynamic linker, no shared libraries; the build asserts this with `readelf` |
+| **Read-only FS** | Root filesystem is read-only; cache, state and `/tmp` live on tmpfs or a volume |
 | **No capabilities** | All Linux capabilities dropped (`cap_drop: ALL`) |
 | **No privilege escalation** | `no-new-privileges` prevents setuid/setgid abuse |
 | **Resource limits** | CPU and memory limits prevent DoS |
@@ -302,12 +377,16 @@ This image applies the following hardening measures:
 
 ---
 
-## 🛠 Build
+## 🛠️ Build
 
 This Dockerfile supports pinning upstream Arti source:
 
-- `ARTI_REPO` (default: `https://gitlab.torproject.org/tpo/core/arti.git`)
-- `ARTI_REF` (default: `main`)
+| Build arg | Default | Description |
+|---|---|---|
+| `ARTI_REPO` | `https://gitlab.torproject.org/tpo/core/arti.git` | Upstream Arti repository |
+| `ARTI_REF` | `main` | Branch, tag, or commit to build; CI pins the upstream commit SHA |
+
+The builder stage is `dhi.io/alpine-base:3.23-dev` with a minimal nightly Rust toolchain; the runtime stage is `gcr.io/distroless/static:nonroot` carrying the static `arti` binary, a CA bundle, and the writable `/tmp/arti` data root.
 
 ### Multi-arch build
 
@@ -338,13 +417,25 @@ docker run --rm arti:test --version
 
 ---
 
-## 🔗 Useful Links
+## 🧪 Testing
 
-- **Arti upstream:** https://gitlab.torproject.org/tpo/core/arti
-- **Arti documentation:** https://tpo.pages.torproject.net/core/arti/
-- **Arti example config:** https://gitlab.torproject.org/tpo/core/arti/-/raw/main/crates/arti/src/arti-example-config.toml
-- **Tor Project:** https://www.torproject.org/
-- **Distroless images:** https://github.com/GoogleContainerTools/distroless
+This repository ships no test suite of its own. Correctness is enforced by the build and by runtime smoke checks:
+
+```bash
+# Build locally (fails if the binary is dynamically linked)
+docker buildx build --load -t arti:test .
+
+# Distroless has no shell — exec the binary directly
+docker run --rm arti:test --version
+
+# SOCKS5 round-trip through the published image
+docker run -d --rm --name arti-smoke -p 127.0.0.1:9050:9050 \
+  -v arti-smoke-data:/tmp/arti whn0thacked/arti-docker:latest
+curl --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip
+docker rm -f arti-smoke
+```
+
+The CI workflow builds both architectures (`linux/amd64`, `linux/arm64`) and pushes only after the Dockerfile compiles; the upstream revision is recorded in `.github/arti-docker/state.json` and mirrored into `org.opencontainers.image.revision`.
 
 ---
 
@@ -352,4 +443,15 @@ docker run --rm arti:test --version
 
 This Dockerfile, CI pipeline, and associated documentation are licensed under the [GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.html).
 
-Arti itself is licensed under **MIT OR Apache-2.0** by [The Tor Project](https://www.torproject.org/).
+Arti itself is licensed under **MIT OR Apache-2.0** by [The Tor Project](https://www.torproject.org/). This repository does not vendor Arti source: the image compiles the upstream tree at build time, and the upstream commit is pinned in `.github/arti-docker/state.json` (see [state.json](.github/arti-docker/state.json) for the current revision).
+
+---
+
+## 🔗 Useful Links
+
+- **Arti upstream:** <https://gitlab.torproject.org/tpo/core/arti>
+- **Arti documentation:** <https://tpo.pages.torproject.net/core/arti/>
+- **Arti example config:** <https://gitlab.torproject.org/tpo/core/arti/-/raw/main/crates/arti/src/arti-example-config.toml>
+- **Tor Project:** <https://www.torproject.org/>
+- **Distroless images:** <https://github.com/GoogleContainerTools/distroless>
+- **Docker Hub:** <https://hub.docker.com/r/whn0thacked/arti-docker>
