@@ -449,9 +449,9 @@ Arti itself is licensed under **MIT OR Apache-2.0** by [The Tor Project](https:/
 
 ## 🔗 Useful Links
 
-- **Arti upstream:** https://gitlab.torproject.org/tpo/core/arti
-- **Arti documentation:** https://tpo.pages.torproject.net/core/arti/
-- **Arti example config:** https://gitlab.torproject.org/tpo/core/arti/-/raw/main/crates/arti/src/arti-example-config.toml
-- **Tor Project:** https://www.torproject.org/
-- **Distroless images:** https://github.com/GoogleContainerTools/distroless
-- **Docker Hub:** https://hub.docker.com/r/whn0thacked/arti-docker
+- **Arti upstream:** <https://gitlab.torproject.org/tpo/core/arti>
+- **Arti documentation:** <https://tpo.pages.torproject.net/core/arti/>
+- **Arti example config:** <https://gitlab.torproject.org/tpo/core/arti/-/raw/main/crates/arti/src/arti-example-config.toml>
+- **Tor Project:** <https://www.torproject.org/>
+- **Distroless images:** <https://github.com/GoogleContainerTools/distroless>
+- **Docker Hub:** <https://hub.docker.com/r/whn0thacked/arti-docker>
